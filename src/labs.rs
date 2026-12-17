@@ -456,7 +456,7 @@ fn print_index(dir: &Path, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-fn summary(lab: &LabFile) -> String {
+pub(crate) fn summary(lab: &LabFile) -> String {
     match &lab.institution_name {
         Some(institution) => format!("{}, {institution}", lab.lab_name),
         None => lab.lab_name.clone(),
