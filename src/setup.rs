@@ -272,14 +272,10 @@ fn project_arrows(root: &Path, cwd: &Path, labs_dir: &Path, catalog: &Catalog) -
             Pick::End => return Ok(Flow::Stop),
         }
     };
-    let lab = {
-        let mut reader = io::stdin().lock();
-        let mut out = io::stdout();
-        match choose_lab_arrows(labs_dir, catalog, &mut reader, &mut out)? {
-            Pick::Chosen(lab) => lab,
-            Pick::Back => return Ok(Flow::Continue),
-            Pick::End => return Ok(Flow::Stop),
-        }
+    let lab = match choose_lab_arrows(labs_dir, catalog)? {
+        Pick::Chosen(lab) => lab,
+        Pick::Back => return Ok(Flow::Continue),
+        Pick::End => return Ok(Flow::Stop),
     };
     let package = if package_needed(&name) {
         let mut reader = io::stdin().lock();
@@ -351,6 +347,7 @@ fn finish_project(
         ">>> {}",
         project_command(name, title, runtime, &catalog.default_runtime().name, package, lab_name)
     )?;
+    write_paper(out, catalog)?;
     match confirm(out, reader, "Add a paper?")? {
         None => Ok(Flow::Stop),
         Some(false) => Ok(Flow::Continue),
@@ -377,9 +374,7 @@ fn add_paper_answer(
     reader: &mut impl BufRead,
     out: &mut impl Write,
 ) -> Result<Flow> {
-    if project_name.is_some() {
-        write_paper(out, catalog)?;
-    }
+    let _ = (catalog, project_name);
     let (slug, title) = match ask_paper(out, reader)? {
         Pick::Chosen(paper) => paper,
         Pick::Back => return Ok(Flow::Continue),
