@@ -129,6 +129,12 @@ pub struct Resolved {
     pub vars: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogChoice {
+    pub name: String,
+    pub description: String,
+}
+
 #[derive(Debug)]
 pub struct Catalog {
     file: CatalogFile,
@@ -191,6 +197,40 @@ impl Catalog {
         lines.push(format!("  {}", c.paper.description));
         lines.push(String::new());
         lines.join("\n")
+    }
+
+    pub fn default_shape(&self) -> CatalogChoice {
+        self.choice(&self.file.shapes, &self.file.defaults.shape)
+    }
+
+    pub fn default_runtime(&self) -> CatalogChoice {
+        self.choice(&self.file.runtimes, &self.file.defaults.runtime)
+    }
+
+    pub fn default_org(&self) -> CatalogChoice {
+        self.choice(&self.file.orgs, &self.file.defaults.org)
+    }
+
+    pub fn runtimes(&self) -> Vec<CatalogChoice> {
+        self.file
+            .runtimes
+            .iter()
+            .map(|(name, spec)| CatalogChoice {
+                name: name.clone(),
+                description: spec.description.clone(),
+            })
+            .collect()
+    }
+
+    pub fn paper_description(&self) -> &str {
+        &self.file.paper.description
+    }
+
+    fn choice(&self, map: &BTreeMap<String, Layer>, name: &str) -> CatalogChoice {
+        CatalogChoice {
+            name: name.to_string(),
+            description: map.get(name).map(|layer| layer.description.clone()).unwrap_or_default(),
+        }
     }
 
     /// Empty strings count as unset.

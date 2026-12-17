@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `symproject setup` walks through a new project, a paper, or the lab menu, then runs `new`, `paper`, or `labs`. Without a terminal it prints those commands and exits. In a project directory it asks for a paper slug and title.
+
 ## [0.1.1] - 2026-11-07
 
 ### Added

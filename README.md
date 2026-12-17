@@ -26,6 +26,7 @@ The examples below use `./cli/symproject` from a clone. After either install, ru
 
 ```bash
 ./cli/symproject list
+./cli/symproject setup
 
 ./cli/symproject new demo-study \
   --title "Demo study" \
@@ -56,6 +57,16 @@ cd demo-study
 ```
 
 `--title` is required. Existing files are skipped. `--package` is the import name under `src/`. The default replaces `-` in the project name with `_`.
+
+## Setup
+
+`symproject setup` walks through a new project, a paper in the current project, or the lab menu. It runs the same commands as the flags above. Without a terminal it prints those commands and exits. In a directory that already has `.symproject.yaml`, it asks for a paper slug and title.
+
+```bash
+./cli/symproject setup
+```
+
+The questions are the directory name, the title, the runtime, a lab file, and an optional first paper. Explanations come from `catalog.yaml`. A blank runtime uses the catalog default. Agents and migration docs stay on their flags. The import name under `src/` is the project name with `-` replaced by `_`. Setup asks for an import name when that name is not a Python identifier.
 
 If `symkit` is on `PATH`, `new` then runs:
 
