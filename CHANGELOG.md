@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+## [0.2.0] - 2026-12-17
+
+### Added
+
 - `symproject setup` walks through a new project, a paper, or the lab menu, then runs `new`, `paper`, or `labs`. Without a terminal it prints those commands and exits. In a project directory it asks for a paper slug and title.
 
 ## [0.1.1] - 2026-11-07
@@ -29,5 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Version Links
 
+[0.2.0]: https://github.com/symworx/symproject/releases/tag/v0.2.0
 [0.1.1]: https://github.com/symworx/symproject/releases/tag/v0.1.1
 [0.1.0]: https://github.com/symworx/symproject/releases/tag/v0.1.0
