@@ -10,10 +10,7 @@ use std::{
         IsTerminal,
         Write,
     },
-    path::{
-        Path,
-        PathBuf,
-    },
+    path::Path,
 };
 
 use crate::{
@@ -241,7 +238,20 @@ fn project_lines(
     } else {
         None
     };
-    finish_project(root, cwd, catalog, &name, &title, &runtime, lab.as_ref(), package.as_deref(), reader, out)
+    finish_project(
+        root,
+        cwd,
+        catalog,
+        &ProjectAnswers {
+            name: &name,
+            title: &title,
+            runtime: &runtime,
+            lab: lab.as_ref(),
+            package: package.as_deref(),
+        },
+        reader,
+        out,
+    )
 }
 
 fn project_arrows(root: &Path, cwd: &Path, labs_dir: &Path, catalog: &Catalog) -> Result<Flow> {
@@ -294,42 +304,48 @@ fn project_arrows(root: &Path, cwd: &Path, labs_dir: &Path, catalog: &Catalog) -
         root,
         cwd,
         catalog,
-        &name,
-        &title,
-        &runtime,
-        lab.as_ref(),
-        package.as_deref(),
+        &ProjectAnswers {
+            name: &name,
+            title: &title,
+            runtime: &runtime,
+            lab: lab.as_ref(),
+            package: package.as_deref(),
+        },
         &mut reader,
         &mut out,
     )
+}
+
+struct ProjectAnswers<'a> {
+    name: &'a str,
+    title: &'a str,
+    runtime: &'a str,
+    lab: Option<&'a LabEntry>,
+    package: Option<&'a str>,
 }
 
 fn finish_project(
     root: &Path,
     cwd: &Path,
     catalog: &Catalog,
-    name: &str,
-    title: &str,
-    runtime: &str,
-    lab: Option<&LabEntry>,
-    package: Option<&str>,
+    answers: &ProjectAnswers<'_>,
     reader: &mut impl BufRead,
     out: &mut impl Write,
 ) -> Result<Flow> {
-    let outdir = cwd.join(name);
+    let outdir = cwd.join(answers.name);
     let result = scaffold::scaffold(
         root,
         &NewProject {
-            project_name: name.to_string(),
+            project_name: answers.name.to_string(),
             outdir: outdir.clone(),
-            title: title.to_string(),
-            package: package.map(str::to_string),
+            title: answers.title.to_string(),
+            package: answers.package.map(str::to_string),
             shape: None,
-            runtime: Some(runtime.to_string()),
+            runtime: Some(answers.runtime.to_string()),
             org: None,
             preset: None,
             github_org: None,
-            lab: lab.map(|entry| entry.path.clone()),
+            lab: answers.lab.map(|entry| entry.path.clone()),
             paper: None,
             paper_title: None,
             with_agents: true,
@@ -341,17 +357,24 @@ fn finish_project(
         writeln!(out, "error: {err}")?;
         return Ok(Flow::Continue);
     }
-    let lab_name = lab.map(|entry| entry.name.as_str());
+    let lab_name = answers.lab.map(|entry| entry.name.as_str());
     writeln!(
         out,
         ">>> {}",
-        project_command(name, title, runtime, &catalog.default_runtime().name, package, lab_name)
+        project_command(
+            answers.name,
+            answers.title,
+            answers.runtime,
+            &catalog.default_runtime().name,
+            answers.package,
+            lab_name
+        )
     )?;
     write_paper(out, catalog)?;
     match confirm(out, reader, "Add a paper?")? {
         None => Ok(Flow::Stop),
         Some(false) => Ok(Flow::Continue),
-        Some(true) => add_paper_answer(root, &outdir, Some(name), catalog, reader, out),
+        Some(true) => add_paper_answer(root, &outdir, Some(answers.name), reader, out),
     }
 }
 
@@ -363,18 +386,16 @@ fn paper_in_project(
     out: &mut impl Write,
 ) -> Result<()> {
     write_paper(out, catalog)?;
-    add_paper_answer(root, dir, None, catalog, reader, out).map(|_| ())
+    add_paper_answer(root, dir, None, reader, out).map(|_| ())
 }
 
 fn add_paper_answer(
     root: &Path,
     dir: &Path,
     project_name: Option<&str>,
-    catalog: &Catalog,
     reader: &mut impl BufRead,
     out: &mut impl Write,
 ) -> Result<Flow> {
-    let _ = (catalog, project_name);
     let (slug, title) = match ask_paper(out, reader)? {
         Pick::Chosen(paper) => paper,
         Pick::Back => return Ok(Flow::Continue),
@@ -510,23 +531,24 @@ fn choose_lab_lines(
     }
 }
 
-fn choose_lab_arrows(
-    labs_dir: &Path,
-    catalog: &Catalog,
-    reader: &mut impl BufRead,
-    out: &mut impl Write,
-) -> Result<Pick<Option<LabEntry>>> {
+fn choose_lab_arrows(labs_dir: &Path, catalog: &Catalog) -> Result<Pick<Option<LabEntry>>> {
     loop {
         let labs = labs::list_labs(labs_dir)?;
-        write_labs(out, catalog, &labs)?;
         let items = lab_items(&labs);
-        match term_menu::select_index(out, &items).map_err(menu_error)? {
+        let choice = {
+            let mut out = io::stdout();
+            write_labs(&mut out, catalog, &labs)?;
+            term_menu::select_index(&mut out, &items).map_err(menu_error)?
+        };
+        match choice {
             Choice::Back => return Ok(Pick::Back),
             Choice::Quit => return Ok(Pick::End),
             Choice::Chosen(index) if items[index] == "quit" => return Ok(Pick::Back),
             Choice::Chosen(index) if items[index] == "no lab line" => return Ok(Pick::Chosen(None)),
             Choice::Chosen(index) if items[index] == "create a lab" => {
-                if let Err(err) = labs::create_interactive(labs_dir, reader, out) {
+                let mut reader = io::stdin().lock();
+                let mut out = io::stdout();
+                if let Err(err) = labs::create_interactive(labs_dir, &mut reader, &mut out) {
                     writeln!(out, "error: {err}")?;
                 }
             }
@@ -555,7 +577,12 @@ fn write_labs(out: &mut impl Write, catalog: &Catalog, labs: &[LabEntry]) -> Res
     for entry in labs {
         write_choice(out, &entry.name, &labs::summary(&entry.lab), "")?;
     }
-    write_choice(out, "create a lab", "Write a lab file, then choose it from this list", "")?;
+    write_choice(
+        out,
+        "create a lab",
+        "Write a lab file, then choose it from this list",
+        "",
+    )?;
     writeln!(out)?;
     Ok(())
 }
@@ -722,9 +749,20 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut reader = Cursor::new("new\n");
         let mut out = Vec::new();
-        run_lines(&kit(), tmp.path(), &tmp.path().join("labs"), false, &mut reader, &mut out).unwrap();
+        run_lines(
+            &kit(),
+            tmp.path(),
+            &tmp.path().join("labs"),
+            false,
+            &mut reader,
+            &mut out,
+        )
+        .unwrap();
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("project:  symproject new <name> --title \"...\""), "{text}");
+        assert!(
+            text.contains("project:  symproject new <name> --title \"...\""),
+            "{text}"
+        );
         assert!(
             text.contains("runtime:  symproject new <name> --title \"...\" --runtime none"),
             "{text}"
@@ -733,9 +771,13 @@ mod tests {
             text.contains("lab:      symproject new <name> --title \"...\" --lab <name>"),
             "{text}"
         );
-        assert!(text.contains("paper:    symproject paper <slug> --title \"...\""), "{text}");
+        assert!(
+            text.contains("paper:    symproject paper <slug> --title \"...\""),
+            "{text}"
+        );
         assert!(text.contains("labs:     symproject labs"), "{text}");
-        assert!(!text.contains("> "), "{text}");
+        assert!(!text.contains("Directory name"), "{text}");
+        assert!(!text.contains("Runtime ["), "{text}");
         assert!(!text.contains("symproject add"), "{text}");
     }
 
@@ -745,9 +787,20 @@ mod tests {
         fs::write(tmp.path().join(".symproject.yaml"), "version: 1\n").unwrap();
         let mut reader = Cursor::new("");
         let mut out = Vec::new();
-        run_lines(&kit(), tmp.path(), &tmp.path().join("labs"), false, &mut reader, &mut out).unwrap();
+        run_lines(
+            &kit(),
+            tmp.path(),
+            &tmp.path().join("labs"),
+            false,
+            &mut reader,
+            &mut out,
+        )
+        .unwrap();
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("paper:    symproject paper <slug> --title \"...\""), "{text}");
+        assert!(
+            text.contains("paper:    symproject paper <slug> --title \"...\""),
+            "{text}"
+        );
         assert!(!text.contains("symproject new"), "{text}");
         assert!(!text.contains("symproject labs"), "{text}");
     }
@@ -756,7 +809,10 @@ mod tests {
     fn line_menu_rejects_unknown_then_quits() {
         let tmp = tempfile::tempdir().unwrap();
         let text = lines(tmp.path(), &tmp.path().join("labs"), "create\nquit\n");
-        assert!(text.contains("choose new project, lab file, or quit (got 'create')"), "{text}");
+        assert!(
+            text.contains("choose new project, lab file, or quit (got 'create')"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -779,7 +835,10 @@ mod tests {
         assert!(text.contains(&catalog.default_shape().description), "{text}");
         assert!(text.contains(&catalog.default_runtime().description), "{text}");
         assert!(text.contains(&catalog.default_org().description), "{text}");
-        assert!(text.contains(">>> symproject new demo-study --title \"Demo study\""), "{text}");
+        assert!(
+            text.contains(">>> symproject new demo-study --title \"Demo study\""),
+            "{text}"
+        );
         assert!(!text.contains("--runtime"), "{text}");
         assert!(!text.contains("--lab"), "{text}");
         assert!(!text.contains("--org"), "{text}");
@@ -797,7 +856,11 @@ mod tests {
         assert!(project.join("README.md").is_file(), "{text}");
         assert!(!project.join("pyproject.toml").exists(), "{text}");
         let catalog = Catalog::load(&kit().join("catalog.yaml")).unwrap();
-        let none = catalog.runtimes().into_iter().find(|runtime| runtime.name == "none").unwrap();
+        let none = catalog
+            .runtimes()
+            .into_iter()
+            .find(|runtime| runtime.name == "none")
+            .unwrap();
         assert!(text.contains(&none.description), "{text}");
         assert!(
             text.contains(">>> symproject new demo-study --title \"Demo study\" --runtime none"),
@@ -842,7 +905,10 @@ mod tests {
         assert!(paper.is_file(), "{text}");
         let catalog = Catalog::load(&kit().join("catalog.yaml")).unwrap();
         assert!(text.contains(catalog.paper_description()), "{text}");
-        assert!(text.contains(">>> symproject new demo-study --title \"Demo study\""), "{text}");
+        assert!(
+            text.contains(">>> symproject new demo-study --title \"Demo study\""),
+            "{text}"
+        );
         assert!(
             text.contains(">>> symproject paper multirate-fusion demo-study --title \"Multirate fusion\""),
             "{text}"
@@ -885,7 +951,10 @@ mod tests {
             &labs_dir,
             "new\ndemo-study\nDemo study\n\ncreate\n\nquit\nquit\n",
         );
-        assert!(text.contains("institution name must be a single non-empty line"), "{text}");
+        assert!(
+            text.contains("institution name must be a single non-empty line"),
+            "{text}"
+        );
         assert!(!tmp.path().join("demo-study").exists(), "{text}");
         assert!(!labs_dir.exists() || fs::read_dir(&labs_dir).unwrap().next().is_none());
     }
@@ -916,8 +985,15 @@ mod tests {
         )
         .unwrap();
         fs::write(project.join("KEEP"), "keep").unwrap();
-        let text = lines(&project, &tmp.path().join("labs"), "multirate-fusion\nMultirate fusion\n");
-        assert!(project.join("papers/multirate-fusion/manuscript.md").is_file(), "{text}");
+        let text = lines(
+            &project,
+            &tmp.path().join("labs"),
+            "multirate-fusion\nMultirate fusion\n",
+        );
+        assert!(
+            project.join("papers/multirate-fusion/manuscript.md").is_file(),
+            "{text}"
+        );
         assert_eq!(fs::read_to_string(project.join("KEEP")).unwrap(), "keep");
         assert!(!project.join("pyproject.toml").exists(), "{text}");
         assert!(!text.contains("Directory name"), "{text}");

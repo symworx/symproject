@@ -3,6 +3,10 @@
 
 use std::{
     env,
+    io::{
+        self,
+        Write,
+    },
     path::PathBuf,
     process::ExitCode,
 };
@@ -15,11 +19,15 @@ use clap::{
 };
 use symproject::{
     assets::find_root,
-    error::Result,
+    error::{
+        Error,
+        Result,
+    },
     scaffold::{
         self,
         NewProject,
     },
+    setup,
 };
 
 #[derive(Parser)]
@@ -48,6 +56,8 @@ enum Command {
     List,
     /// Show usage
     Help,
+    /// Walk through a new project, a paper, or the lab menu
+    Setup,
     /// Scaffold a research-project repository
     New(Box<NewArgs>),
     /// Add papers/<slug>/ and results/<slug>/ to an existing project
@@ -254,13 +264,32 @@ struct PaperArgs {
 }
 
 fn main() -> ExitCode {
+    // `println!` panics on EPIPE. A closed pipe means the reader finished.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if pipe_closed_message(&info.to_string()) {
+            std::process::exit(0);
+        }
+        default_hook(info);
+    }));
     match run() {
         Ok(()) => ExitCode::SUCCESS,
+        Err(err) if is_broken_pipe(&err) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");
             ExitCode::from(1)
         }
     }
+}
+
+/// Rust reports `EPIPE` as an error instead of the default signal.
+fn is_broken_pipe(err: &Error) -> bool {
+    matches!(err, Error::Io(source) if source.kind() == io::ErrorKind::BrokenPipe)
+}
+
+fn pipe_closed_message(text: &str) -> bool {
+    let printing = text.contains("failed printing to stdout") || text.contains("failed printing to stderr");
+    printing && text.contains("Broken pipe")
 }
 
 fn run() -> Result<()> {
@@ -274,10 +303,17 @@ fn run() -> Result<()> {
         Some(Command::List) => {
             let root = find_root()?;
             let catalog = symproject::catalog::Catalog::load(&root.join("catalog.yaml"))?;
-            print!("{}", catalog.format_list());
-            println!("Labs: symproject labs");
-            println!();
+            let mut out = io::stdout().lock();
+            write!(out, "{}", catalog.format_list())?;
+            writeln!(out, "Setup: symproject setup")?;
+            writeln!(out, "Labs: symproject labs")?;
+            writeln!(out)?;
             Ok(())
+        }
+        Some(Command::Setup) => {
+            let root = find_root()?;
+            let cwd = env::current_dir()?;
+            setup::run(&root, &cwd)
         }
         Some(Command::New(args)) => {
             let root = find_root()?;
@@ -467,7 +503,10 @@ fn create_lab_command(root: &std::path::Path, lab: CreateLabArgs) -> Result<()> 
 mod tests {
     use clap::CommandFactory;
 
-    use super::Cli;
+    use super::{
+        Cli,
+        Error,
+    };
 
     #[test]
     fn help_puts_lab_commands_in_their_own_section() {
@@ -478,6 +517,7 @@ mod tests {
         let (commands, labs) = text.split_once("Labs:").expect("labs heading");
         assert!(commands.contains("Commands:"), "{text}");
         assert!(commands.contains("set-lab"), "{text}");
+        assert!(commands.contains("\n  setup "), "{commands}");
         assert!(!commands.contains("\n  labs"), "{commands}");
         assert!(!commands.contains("\n  create"), "{commands}");
         assert!(!commands.contains("\n  edit"), "{commands}");
@@ -487,5 +527,18 @@ mod tests {
         assert!(labs.contains("\n  create lab  Write a lab file."), "{labs}");
         assert!(labs.contains("\n  edit lab    Change a lab file."), "{labs}");
         assert!(labs.contains("\n  delete lab  Remove a lab file."), "{labs}");
+    }
+
+    #[test]
+    fn closed_pipe_is_a_quiet_success() {
+        let broken = Error::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+        assert!(super::is_broken_pipe(&broken));
+        let missing = Error::Io(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert!(!super::is_broken_pipe(&missing));
+        assert!(!super::is_broken_pipe(&Error::Msg("Broken pipe".into())));
+        assert!(super::pipe_closed_message(
+            "failed printing to stdout: Broken pipe (os error 32)"
+        ));
+        assert!(!super::pipe_closed_message("catalog not found: Broken pipe"));
     }
 }

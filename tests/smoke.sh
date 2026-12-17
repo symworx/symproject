@@ -20,7 +20,12 @@ trap 'rm -rf "$TMP"' EXIT
 "$CLI" help | grep -q 'create lab' || fail "help create lab"
 "$CLI" list | grep -q 'shape    paper-line' || fail "list defaults"
 "$CLI" list | grep -q 'org      none' || fail "list default org"
+"$CLI" list | grep -q 'symproject setup' || fail "list setup"
 "$CLI" list | grep -q 'symproject labs' || fail "list labs"
+"$CLI" help | grep -q 'setup' || fail "help setup"
+setup_text="$(cd "$TMP" && "$CLI" setup </dev/null)"
+printf '%s\n' "$setup_text" | grep -q 'symproject new <name> --title' || fail "setup shortcuts"
+printf '%s\n' "$setup_text" | grep -q 'symproject labs' || fail "setup labs shortcut"
 if "$CLI" list | grep -q 'csymd'; then fail "list names a lab"; fi
 if grep -a -q 'csymd' "$ROOT/target/debug/symproject"; then fail "binary embeds a lab name"; fi
 
